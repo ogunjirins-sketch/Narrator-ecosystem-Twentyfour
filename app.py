@@ -48,6 +48,21 @@ def close_db(exception=None):
         db.close()
 
 
+@app.after_request
+def prevent_stale_pages(response):
+    """Mobile browsers are aggressive about caching pages and reusing them
+    on back-navigation/reopen, which can show a snapshot from before an
+    admin change — this tells every browser to always re-check with the
+    server instead of showing a stale copy. Static assets (CSS/JS/images)
+    are excluded so they keep caching normally, since they don't go stale
+    the same way."""
+    if not request.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
