@@ -200,6 +200,75 @@ DEMO_COURSES = [
 ]
 
 
+class Row:
+    """A minimal read-only row object supporting both row['col'] and
+    row[0] access — a drop-in stand-in for sqlite3.Row that works
+    regardless of which underlying driver produced the row. Needed
+    because libsql's Connection object doesn't support row_factory."""
+
+    __slots__ = ("_cols", "_vals")
+
+    def __init__(self, cols, vals):
+        self._cols = cols
+        self._vals = vals
+
+    def __getitem__(self, key):
+        if isinstance(key, str):
+            return self._vals[self._cols.index(key)]
+        return self._vals[key]
+
+    def keys(self):
+        return list(self._cols)
+
+    def __iter__(self):
+        return iter(self._vals)
+
+    def __len__(self):
+        return len(self._vals)
+
+    def __repr__(self):
+        return f"<Row {dict(zip(self._cols, self._vals))}>"
+
+
+class _WrappedCursor:
+    """Wraps a raw DB-API cursor so fetchone()/fetchall() always return
+    Row objects with column-name access, on both sqlite3 and libsql."""
+
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def _columns(self):
+        return [d[0] for d in self._cursor.description] if self._cursor.description else []
+
+    def fetchone(self):
+        row = self._cursor.fetchone()
+        return None if row is None else Row(self._columns(), row)
+
+    def fetchall(self):
+        cols = self._columns()
+        return [Row(cols, r) for r in self._cursor.fetchall()]
+
+    def __getattr__(self, name):
+        # lastrowid, rowcount, etc. pass straight through to the real cursor
+        return getattr(self._cursor, name)
+
+
+class _WrappedConnection:
+    """Wraps a raw sqlite3/libsql connection so g.db.execute(...) always
+    returns rows with column-name access, without depending on
+    row_factory (which libsql's Connection doesn't support)."""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def execute(self, *args, **kwargs):
+        return _WrappedCursor(self._conn.execute(*args, **kwargs))
+
+    def __getattr__(self, name):
+        # commit, close, executescript, etc. pass straight through
+        return getattr(self._conn, name)
+
+
 def get_db():
     """Connects to Turso (a free hosted SQLite-compatible database) when
     TURSO_DATABASE_URL is set — this is how the app avoids Render's
@@ -212,8 +281,7 @@ def get_db():
     else:
         conn = sqlite3.connect(DB_PATH)
         conn.execute("PRAGMA foreign_keys = ON")
-    conn.row_factory = sqlite3.Row
-    return conn
+    return _WrappedConnection(conn)
 
 
 def _run_schema(conn):

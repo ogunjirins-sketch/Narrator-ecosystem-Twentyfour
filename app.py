@@ -1149,4 +1149,8 @@ def admin_delete_student(student_id):
 
 if __name__ == "__main__":
     init_db()
-    app.run(debug=True)
+    # 0.0.0.0 + the PORT env var are required for Render (or any host) to
+    # reach this app — 127.0.0.1 only accepts connections from the same
+    # machine. Locally, PORT is unset, so this still defaults to 5000.
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=True)
