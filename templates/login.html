@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sign in · The Registry</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="auth-body">
+<div class="auth-screen">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div>
+        <span class="brand-tag">◆ Student Portal</span>
+        <h1 class="brand-title">The Registry</h1>
+        <p class="brand-sub">Assignments, tests, course materials and class announcements — all in one place.</p>
+      </div>
+      <div class="brand-points">
+        <div class="brand-point">Track assignments and submit your work</div>
+        <div class="brand-point">Take tests and see your score instantly</div>
+        <div class="brand-point">Download materials your teacher shares</div>
+        <div class="brand-point">Comment on announcements</div>
+      </div>
+    </div>
+    <div class="auth-form">
+      <h2>Sign in</h2>
+      <p class="lead">Use your phone number and password to enter the portal.</p>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, message in messages %}
+            <div class="flash flash-{{ 'ok' if category=='ok' else 'error' }}">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      <form method="POST" action="{{ url_for('login') }}">
+        <div class="field">
+          <label>Phone number</label>
+          <input class="input" type="text" name="phone" placeholder="080XXXXXXXX" required>
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input class="input" type="password" name="password" placeholder="••••••••" required>
+        </div>
+        <button class="btn btn-primary" type="submit">Sign in</button>
+      </form>
+
+      <p style="text-align:center;font-size:13px;color:var(--ink-soft);margin-top:18px;">
+        New here? <a href="{{ url_for('signup') }}" style="color:var(--sky-deep);font-weight:600;text-decoration:none;">Create an account</a>
+      </p>
+    </div>
+  </div>
+</div>
+{% include "_footer.html" %}
+</body>
+</html>

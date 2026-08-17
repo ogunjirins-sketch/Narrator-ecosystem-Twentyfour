@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Manage Students{% endblock %}
+{% block heading %}Manage Students{% endblock %}
+{% block topmeta %}{{ students | length }} account{{ '' if students|length == 1 else 's' }}{% endblock %}
+{% block content %}
+
+<div class="card">
+  {% if students %}
+    {% for s in students %}
+      <div class="item-row">
+        <div class="item-top">
+          <div>
+            <p class="item-title">
+              {{ s['name'] }}
+              <span class="badge mono badge-violet">{{ s['reg_code'] }}</span>
+              {% if s['role'] == 'moderator' %}<span class="badge badge-sky">Moderator</span>{% endif %}
+            </p>
+            <div class="item-tags">
+              <span class="badge badge-sky mono">{{ s['phone'] }}</span>
+            </div>
+          </div>
+          <form method="POST" action="{{ url_for('admin_toggle_moderator', student_id=s['id']) }}">
+            <button class="btn btn-ghost btn-auto" type="submit" style="padding:8px 14px;font-size:12.5px;">
+              {{ 'Revert to Student' if s['role'] == 'moderator' else 'Make Moderator' }}
+            </button>
+          </form>
+        </div>
+
+        <div class="item-sub" style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-end;">
+          <form method="POST" action="{{ url_for('admin_reset_password', student_id=s['id']) }}" style="display:flex;gap:8px;align-items:flex-end;">
+            <div>
+              <label class="small">Reset password</label>
+              <input class="input" type="password" name="new_password" placeholder="New password (min 6 chars)" style="width:220px;" required minlength="6">
+            </div>
+            <button class="btn btn-ghost btn-auto" type="submit">Reset</button>
+          </form>
+
+          <form method="POST" action="{{ url_for('admin_delete_student', student_id=s['id']) }}"
+                onsubmit="return confirm('Remove {{ s['name'] }} from the roster? This also deletes their submissions and test attempts.');">
+            <button class="btn btn-danger btn-auto" type="submit">Remove account</button>
+          </form>
+        </div>
+      </div>
+    {% endfor %}
+  {% else %}
+    <div class="empty">No students have signed up yet.</div>
+  {% endif %}
+</div>
+
+{% endblock %}

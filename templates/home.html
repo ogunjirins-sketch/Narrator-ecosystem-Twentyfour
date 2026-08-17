@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block heading %}Home{% endblock %}
+{% block topmeta %}Good day, {{ user['name'].split(' ')[0] }}{% endblock %}
+{% block content %}
+
+<div class="grid grid-4" style="margin-bottom:20px;">
+  <a class="stat stat-link" href="{{ url_for('assignments') }}"><div class="num">{{ counts.assignments }}</div><div class="lbl">Assignments</div></a>
+  <a class="stat stat-link" href="{{ url_for('tests') }}"><div class="num">{{ counts.tests }}</div><div class="lbl">Tests</div></a>
+  <a class="stat stat-link" href="{{ url_for('materials') }}"><div class="num">{{ counts.materials }}</div><div class="lbl">Materials</div></a>
+  <a class="stat stat-link" href="{{ url_for('courses') }}"><div class="num">{{ counts.courses }}</div><div class="lbl">Courses</div></a>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h3 style="margin-top:0;font-size:15px;">Latest announcements</h3>
+    {% if announcements %}
+      {% for a in announcements %}
+        <div class="item-row">
+          <p class="item-title">{{ '📌 ' if a['pinned'] }}{{ a['title'] }}</p>
+          <p class="item-desc">{{ a['body'] }}</p>
+          <span class="badge badge-violet">{{ a['posted_at'] | ts }}</span>
+        </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">No announcements yet.</div>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0;font-size:15px;">Upcoming assignments</h3>
+    {% if assignments %}
+      {% for a in assignments %}
+        <div class="item-row">
+          <p class="item-title">{{ a['title'] }}</p>
+          <div class="item-tags">
+            <span class="badge badge-sky">{{ a['course_tag'] }}</span>
+            <span class="badge badge-warn">due {{ a['due_date'] | dt }}</span>
+          </div>
+        </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">Nothing due. Enjoy it while it lasts.</div>
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}

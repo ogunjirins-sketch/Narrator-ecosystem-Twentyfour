@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Announcements{% endblock %}
+{% block heading %}Announcements{% endblock %}
+{% block topmeta %}{{ 'Post updates for the whole class' if is_staff else 'Notice board' }}{% endblock %}
+{% block content %}
+
+{% if is_staff %}
+<div class="admin-panel">
+  <span class="lbl-admin">New announcement</span>
+  <form method="POST" action="{{ url_for('create_announcement') }}">
+    <div class="form-row">
+      <label class="small">Title</label>
+      <input class="input" name="title" placeholder="e.g. Class moved to Thursday" required>
+    </div>
+    <div class="form-row">
+      <label class="small">Message</label>
+      <textarea name="body" rows="3" required></textarea>
+    </div>
+    {% if user['role'] == 'admin' %}
+    <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink-soft);margin-bottom:10px;">
+      <input type="checkbox" name="pinned"> Pin to top
+    </label>
+    {% endif %}
+    <button class="btn btn-primary btn-auto" type="submit">Post announcement</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  {% if announcements %}
+    {% for a in announcements %}
+      <div class="item-row" id="a-{{ a['id'] }}">
+        <div class="item-top">
+          <div>
+            <p class="item-title">{{ '📌 ' if a['pinned'] }}{{ a['title'] }}</p>
+            <p class="item-desc">{{ a['body'] }}</p>
+            <div class="item-tags">
+              <span class="badge badge-muted">{{ a['posted_at'] | ts }}</span>
+              <span class="badge badge-sky">{{ a['posted_by'] }}{{ ' (mod)' if a['posted_by_role']=='moderator' }}</span>
+            </div>
+          </div>
+          {% if user['role'] == 'admin' %}
+            <div style="flex-shrink:0;display:flex;gap:8px;">
+              <form method="POST" action="{{ url_for('toggle_pin_announcement', announcement_id=a['id']) }}">
+                <button class="btn btn-ghost btn-auto" type="submit" style="padding:6px 12px;font-size:12px;">
+                  {{ 'Unpin' if a['pinned'] else 'Pin' }}
+                </button>
+              </form>
+              <form method="POST" action="{{ url_for('delete_announcement', announcement_id=a['id']) }}"
+                    onsubmit="return confirm('Remove this announcement?');">
+                <button class="btn btn-danger btn-auto" type="submit" style="padding:6px 12px;font-size:12px;">Delete</button>
+              </form>
+            </div>
+          {% endif %}
+        </div>
+
+        <div class="item-sub">
+          {% set comments = comments_by_announcement.get(a['id'], []) %}
+          <button type="button" class="comment-toggle" onclick="toggleComments('ann-comments-{{ a['id'] }}', this)">
+            <span>💬 {{ comments|length }} comment{{ 's' if comments|length != 1 else '' }}</span>
+            <span class="chev">▾</span>
+          </button>
+          <div id="ann-comments-{{ a['id'] }}" style="display:none;padding-top:6px;">
+            {% if comments %}
+              {% for c in comments %}
+                <div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;">
+                  <div>
+                    <span style="font-weight:600;font-size:12.5px;">{{ c['name'] }}{{ ' (mod)' if c['role']=='moderator' }}{{ ' (admin)' if c['role']=='admin' }}</span>
+                    <span style="font-size:12px;color:var(--ink-soft);"> · {{ c['ts'] | ts }}</span>
+                    <p class="item-desc" style="margin:2px 0 0;">{{ c['text'] }}</p>
+                  </div>
+                  {% if c['user_id'] == user['id'] or is_staff %}
+                    <form method="POST" action="{{ url_for('delete_announcement_comment', announcement_id=a['id'], comment_id=c['id']) }}"
+                          onsubmit="return confirm('Remove this comment?');">
+                      <button class="btn btn-ghost btn-auto" type="submit" style="padding:3px 9px;font-size:11px;">Remove</button>
+                    </form>
+                  {% endif %}
+                </div>
+              {% endfor %}
+            {% else %}
+              <div class="empty" style="padding:6px 0;">No comments yet.</div>
+            {% endif %}
+
+            <form method="POST" action="{{ url_for('create_announcement_comment', announcement_id=a['id']) }}" style="margin-top:10px;display:flex;gap:8px;">
+              <input class="input" name="text" placeholder="Write a comment…" required style="flex:1;">
+              <button class="btn btn-primary btn-auto" type="submit" style="padding:8px 16px;font-size:12.5px;">Send</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  {% else %}
+    <div class="empty">Nothing posted yet.</div>
+  {% endif %}
+</div>
+
+{% endblock %}

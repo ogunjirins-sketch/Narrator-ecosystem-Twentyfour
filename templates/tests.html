@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Tests{% endblock %}
+{% block heading %}Tests{% endblock %}
+{% block topmeta %}{{ 'Create quick checks for the class' if user['role']=='admin' else 'Attempt tests before the due date' }}{% endblock %}
+{% block content %}
+
+{% if user['role'] == 'admin' %}
+<div class="admin-panel">
+  <span class="lbl-admin">New test</span>
+  <form method="POST" action="{{ url_for('create_test') }}" id="testForm">
+    <div class="form-row">
+      <label class="small">Title</label>
+      <input class="input" name="title" placeholder="e.g. HTML & CSS Quiz 1" required>
+    </div>
+    <div class="form-grid">
+      <div class="form-row">
+        <label class="small">Course tag</label>
+        <input class="input" name="course_tag" placeholder="GEN 101">
+      </div>
+      <div class="form-row">
+        <label class="small">Due date</label>
+        <input class="input" type="date" name="due_date">
+      </div>
+    </div>
+    <label class="small">Questions</label>
+    <div id="questionList"></div>
+    <button type="button" class="btn btn-ghost btn-auto" id="addQuestion">+ Add question</button>
+    <div style="margin-top:12px;">
+      <button class="btn btn-primary btn-auto" type="submit">Post test</button>
+    </div>
+  </form>
+</div>
+
+<template id="questionTemplate">
+  <div class="qcard">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <label class="small">Question</label>
+      <button type="button" class="remove-q">Remove</button>
+    </div>
+    <input class="input" name="q_text" placeholder="Question text" style="margin-bottom:8px;" required>
+    <input class="input" name="opt_a" placeholder="Option 1" style="margin-bottom:6px;" required>
+    <input class="input" name="opt_b" placeholder="Option 2" style="margin-bottom:6px;" required>
+    <input class="input" name="opt_c" placeholder="Option 3 (optional)" style="margin-bottom:6px;">
+    <input class="input" name="opt_d" placeholder="Option 4 (optional)" style="margin-bottom:6px;">
+    <label class="small">Correct option (1-4)</label>
+    <input class="input" type="number" name="correct" min="1" max="4" value="1" style="width:80px;">
+  </div>
+</template>
+{% endif %}
+
+<div class="card">
+  {% if items %}
+    {% for item in items %}
+      {% set t = item.test %}
+      <div class="item-row">
+        <div class="item-top">
+          <div>
+            <p class="item-title">{{ t['title'] }} <span class="badge mono badge-violet">{{ t['tag'] }}</span></p>
+            <div class="item-tags">
+              <span class="badge badge-sky">{{ t['course_tag'] }}</span>
+              <span class="badge badge-warn">{{ item.q_count }} question{{ '' if item.q_count == 1 else 's' }}</span>
+              <span class="badge badge-muted">due {{ t['due_date'] | dt }}</span>
+            </div>
+          </div>
+        </div>
+
+        {% if user['role'] == 'admin' %}
+          <div class="item-sub" style="font-size:12.5px;color:var(--ink-soft);">
+            {{ item.attempts | length }} attempt{{ '' if item.attempts|length == 1 else 's' }} so far
+            {% if item.avg is not none %} · avg score {{ item.avg }}%{% endif %}
+          </div>
+        {% elif item.mine %}
+          <div class="item-sub">
+            <span class="badge badge-ok">Completed — scored {{ (item.mine['score'] * 100) | round | int }}%</span>
+          </div>
+        {% else %}
+          <div class="item-sub">
+            <a class="btn btn-primary btn-auto" href="{{ url_for('take_test', test_id=t['id']) }}">Take test</a>
+          </div>
+        {% endif %}
+      </div>
+    {% endfor %}
+  {% else %}
+    <div class="empty">No tests posted yet.</div>
+  {% endif %}
+</div>
+
+{% if user['role'] == 'admin' %}
+<script>
+const list = document.getElementById('questionList');
+const tpl = document.getElementById('questionTemplate');
+
+function addQuestion(){
+  const node = tpl.content.cloneNode(true);
+  node.querySelector('.remove-q').addEventListener('click', (e)=>{
+    e.target.closest('.qcard').remove();
+  });
+  list.appendChild(node);
+}
+document.getElementById('addQuestion').addEventListener('click', addQuestion);
+addQuestion(); // start with one question
+</script>
+{% endif %}
+
+{% endblock %}

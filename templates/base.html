@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}Registry{% endblock %} · The Registry</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="mark">R</div>
+      <div>
+        <div class="name">The Registry</div>
+        <div class="sub">Student Portal</div>
+      </div>
+    </div>
+    <ul class="nav-list">
+      <li><a class="nav-item {{ 'active' if active=='home' else '' }}" href="{{ url_for('home') }}"><span>Home</span></a></li>
+      <li><a class="nav-item {{ 'active' if active=='assignments' else '' }}" href="{{ url_for('assignments') }}"><span>Assignments</span></a></li>
+      <li><a class="nav-item {{ 'active' if active=='tests' else '' }}" href="{{ url_for('tests') }}"><span>Tests</span></a></li>
+      <li><a class="nav-item {{ 'active' if active=='materials' else '' }}" href="{{ url_for('materials') }}"><span>Materials</span></a></li>
+      <li><a class="nav-item {{ 'active' if active=='courses' else '' }}" href="{{ url_for('courses') }}"><span>Course Outline</span></a></li>
+      <li><a class="nav-item {{ 'active' if active=='announcements' else '' }}" href="{{ url_for('announcements') }}"><span>Announcements</span></a></li>
+      <li><a class="nav-item {{ 'active' if active=='socials' else '' }}" href="{{ url_for('socials') }}"><span>Socials</span></a></li>
+      {% if user['role'] == 'admin' %}
+      <li><a class="nav-item {{ 'active' if active=='admin_students' else '' }}" href="{{ url_for('admin_students') }}"><span>Manage Students</span></a></li>
+      {% endif %}
+    </ul>
+    <div class="side-foot">
+      <a class="who {{ 'active' if active=='profile' else '' }}" href="{{ url_for('profile') }}">
+        <div class="avatar">{{ (user['name'].split(' ')[0][0] ~ (user['name'].split(' ')[1][0] if user['name'].split(' ')|length > 1 else '')) | upper }}</div>
+        <div>
+          <div class="n">{{ user['name'] }}</div>
+          <div class="r">{{ user['role'] }} · {{ user['reg_code'] }}</div>
+        </div>
+      </a>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <h1>{% block heading %}{% endblock %}</h1>
+      <span class="meta">{% block topmeta %}{% endblock %}</span>
+    </header>
+    <div class="viewport">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, message in messages %}
+            <div class="flash flash-{{ 'ok' if category=='ok' else 'error' }}">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </div>
+    {% include "_footer.html" %}
+  </div>
+</div>
+<script>
+  function toggleComments(id, btn) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    var open = el.style.display === 'block';
+    el.style.display = open ? 'none' : 'block';
+    if (btn) btn.classList.toggle('open', !open);
+  }
+</script>
+</body>
+</html>

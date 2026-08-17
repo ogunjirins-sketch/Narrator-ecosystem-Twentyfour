@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Profile{% endblock %}
+{% block heading %}Profile{% endblock %}
+{% block topmeta %}Account details and settings{% endblock %}
+{% block content %}
+
+<div class="grid grid-2">
+
+  <div class="card">
+    <h3 style="margin-top:0;font-size:15px;">Account details</h3>
+    <div class="item-tags" style="margin-bottom:14px;">
+      <span class="badge badge-sky">{{ user['role'] | capitalize }}</span>
+      <span class="badge badge-muted">{{ user['reg_code'] }}</span>
+    </div>
+
+    <form method="POST" action="{{ url_for('update_profile_name') }}" style="margin-bottom:16px;">
+      <div class="form-row">
+        <label class="small">Name</label>
+        <input class="input" type="text" name="name" value="{{ user['name'] }}" required>
+      </div>
+      <button class="btn btn-ghost btn-auto" type="submit" style="padding:8px 16px;font-size:12.5px;">Save name</button>
+    </form>
+
+    <div class="form-row">
+      <label class="small">Phone</label>
+      <input class="input" type="text" value="{{ user['phone'] }}" disabled style="opacity:.6;">
+    </div>
+    <p class="item-desc" style="margin-top:6px;">
+      {% if user['role'] == 'admin' %}
+        Your phone number doubles as your login ID, so it isn't editable from
+        this page — update it directly in the database if it ever needs to change.
+      {% else %}
+        Phone number is your login ID — contact admin if it needs correcting.
+      {% endif %}
+    </p>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0;font-size:15px;">Change password</h3>
+    <p class="item-desc" style="margin-top:0;">
+      If admin gave you a temporary password after a reset, set your own here.
+    </p>
+    <form method="POST" action="{{ url_for('profile') }}">
+      <div class="form-row">
+        <label class="small">Current password</label>
+        <input class="input" type="password" name="current_password" placeholder="••••••••" required>
+      </div>
+      <div class="form-row">
+        <label class="small">New password</label>
+        <input class="input" type="password" name="new_password" placeholder="At least 6 characters" required>
+      </div>
+      <div class="form-row">
+        <label class="small">Confirm new password</label>
+        <input class="input" type="password" name="confirm" placeholder="••••••••" required>
+      </div>
+      <button class="btn btn-primary btn-auto" type="submit">Update password</button>
+    </form>
+  </div>
+
+</div>
+
+<div class="card" style="margin-top:20px;max-width:420px;">
+  <h3 style="margin-top:0;font-size:15px;">Session</h3>
+  <p class="item-desc" style="margin-top:0;">Sign out of The Registry on this device.</p>
+  <a class="btn btn-danger" style="width:100%;text-align:center;display:block;" href="{{ url_for('logout') }}">Sign out</a>
+</div>
+
+{% endblock %}

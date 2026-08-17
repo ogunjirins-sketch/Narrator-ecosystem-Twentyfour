@@ -1,0 +1,63 @@
+<svg width="420" height="420" viewBox="0 0 420 420" xmlns="http://www.w3.org/2000/svg">
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.055" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+
+    <!-- book -->
+    <g transform="translate(26,34)">
+      <path d="M0 6 Q16 0 32 6 L32 36 Q16 30 0 36 Z"/>
+      <path d="M32 6 Q48 0 64 6 L64 36 Q48 30 32 36 Z"/>
+    </g>
+
+    <!-- sock -->
+    <g transform="translate(210,18) rotate(8)">
+      <path d="M8 0 L8 24 Q8 32 16 34 L34 40 Q41 42 41 33 Q41 27 34 25 L20 21 Q16 20 16 15 L16 0 Z"/>
+    </g>
+
+    <!-- bag -->
+    <g transform="translate(320,60)">
+      <rect x="0" y="16" width="42" height="32" rx="5"/>
+      <path d="M10 16 V8 Q10 -2 21 -2 Q32 -2 32 8 V16"/>
+    </g>
+
+    <!-- bicycle -->
+    <g transform="translate(28,150)">
+      <circle cx="10" cy="34" r="16"/>
+      <circle cx="62" cy="34" r="16"/>
+      <path d="M10 34 L32 10 L50 34 M32 10 L38 -2 L50 -2 M10 34 L50 34 M50 34 L62 34"/>
+    </g>
+
+    <!-- shoe -->
+    <g transform="translate(230,150)">
+      <path d="M0 32 Q0 19 13 17 L28 13 Q37 8 46 13 L59 20 Q66 22 66 28 L66 37 L0 37 Z"/>
+      <path d="M7 21 L16 26 M20 18 L27 23 M33 14 L40 20"/>
+    </g>
+
+    <!-- pen -->
+    <g transform="translate(150,250) rotate(35)">
+      <path d="M0 0 L62 0 L69 6 L62 12 L0 12 Z"/>
+      <path d="M0 0 L-11 6 L0 12 Z"/>
+    </g>
+
+    <!-- small extra book, bottom-left, rotated for organic scatter -->
+    <g transform="translate(30,330) rotate(-6) scale(0.7)">
+      <path d="M0 6 Q16 0 32 6 L32 36 Q16 30 0 36 Z"/>
+      <path d="M32 6 Q48 0 64 6 L64 36 Q48 30 32 36 Z"/>
+    </g>
+
+    <!-- small extra shoe, top-right, rotated -->
+    <g transform="translate(340,220) rotate(20) scale(0.65)">
+      <path d="M0 32 Q0 19 13 17 L28 13 Q37 8 46 13 L59 20 Q66 22 66 28 L66 37 L0 37 Z"/>
+    </g>
+
+    <!-- small extra pen, bottom-right -->
+    <g transform="translate(300,340) rotate(-25) scale(0.6)">
+      <path d="M0 0 L62 0 L69 6 L62 12 L0 12 Z"/>
+      <path d="M0 0 L-11 6 L0 12 Z"/>
+    </g>
+
+    <!-- small extra sock, mid, faint -->
+    <g transform="translate(150,90) rotate(-15) scale(0.55)">
+      <path d="M8 0 L8 24 Q8 32 16 34 L34 40 Q41 42 41 33 Q41 27 34 25 L20 21 Q16 20 16 15 L16 0 Z"/>
+    </g>
+
+  </g>
+</svg>

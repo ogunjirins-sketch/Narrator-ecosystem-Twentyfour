@@ -1,0 +1,18 @@
+# SQLite database — this is generated automatically on first run,
+# and contains real student data once you're live. Never commit it.
+portal.db
+*.db
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+env/
+
+# Secrets — if you ever move app.secret_key into a .env file
+.env
+
+# OS/editor noise
+.DS_Store
+.vscode/

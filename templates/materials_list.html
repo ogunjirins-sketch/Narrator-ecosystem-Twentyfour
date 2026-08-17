@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}{{ department['name'] }} — {{ level }} Level{% endblock %}
+{% block heading %}{{ department['name'] }} — {{ level }} Level{% endblock %}
+{% block topmeta %}{{ 'Add materials and manage links' if is_staff else 'Course materials' }}{% endblock %}
+{% block content %}
+
+<p style="font-size:12.5px;color:var(--ink-faint);margin:-8px 0 18px;">
+  <a href="{{ url_for('materials') }}" style="color:var(--ink-faint);text-decoration:none;">Materials</a>
+  &nbsp;/&nbsp;
+  <a href="{{ url_for('materials_faculty', faculty_slug=faculty['slug']) }}" style="color:var(--ink-faint);text-decoration:none;">{{ faculty['name'] }}</a>
+  &nbsp;/&nbsp;
+  <a href="{{ url_for('materials_department', faculty_slug=faculty['slug'], department_slug=department['slug']) }}" style="color:var(--ink-faint);text-decoration:none;">{{ department['name'] }}</a>
+  &nbsp;/&nbsp; {{ level }} Level
+</p>
+
+{% if is_staff %}
+<div class="admin-panel">
+  <span class="lbl-admin">New material</span>
+  <form method="POST" action="{{ url_for('create_material', faculty_slug=faculty['slug'], department_slug=department['slug'], level=level) }}">
+    <div class="form-row">
+      <label class="small">Title</label>
+      <input class="input" name="title" placeholder="e.g. CSC 201 — Lecture Notes Week 3" required>
+    </div>
+    <div class="form-row">
+      <label class="small">Link (Google Drive, OneDrive, etc.)</label>
+      <input class="input" name="link" placeholder="https://drive.google.com/...">
+    </div>
+    <div class="form-row">
+      <label class="small">Notes (optional)</label>
+      <textarea name="notes" rows="2" placeholder="What's in it, anything students should know"></textarea>
+    </div>
+    <button class="btn btn-primary btn-auto" type="submit">Add material</button>
+  </form>
+</div>
+<p class="admin-note">Once added, only the link can be edited afterward — the title and notes are fixed at creation.{{ ' Deleting is admin-only.' if user['role']=='moderator' else ' Delete and re-add if you need to change those.' }}</p>
+{% endif %}
+
+<div class="card">
+  {% if materials %}
+    {% for m in materials %}
+      <div class="item-row">
+        <div class="item-top">
+          <div style="flex:1;">
+            <p class="item-title">{{ m['title'] }}</p>
+            <p class="item-desc">{{ m['notes'] or '' }}</p>
+            <div class="item-tags">
+              <span class="badge badge-muted">added {{ m['uploaded_at'] | ts }}</span>
+              {% if m['updated_at'] %}
+                <span class="badge badge-violet">link updated {{ m['updated_at'] | ts }}</span>
+              {% endif %}
+            </div>
+
+            {% if is_staff %}
+              <form method="POST" action="{{ url_for('edit_material_link', material_id=m['id']) }}" style="display:flex;gap:8px;align-items:center;margin-top:10px;">
+                <input class="input" type="text" name="link" value="{{ m['link'] or '' }}" placeholder="https://..." style="flex:1;">
+                <button class="btn btn-ghost btn-auto" type="submit" style="padding:8px 14px;font-size:12.5px;">Update link</button>
+              </form>
+            {% endif %}
+          </div>
+          <div style="flex-shrink:0;display:flex;gap:8px;align-items:flex-start;">
+            {% if m['link'] %}
+              <a class="btn btn-ghost" href="{{ m['link'] }}" target="_blank" rel="noopener">Download</a>
+            {% else %}
+              <span class="badge badge-muted">no link</span>
+            {% endif %}
+            {% if user['role'] == 'admin' %}
+              <form method="POST" action="{{ url_for('delete_material', material_id=m['id']) }}"
+                    onsubmit="return confirm('Remove this material?');">
+                <button class="btn btn-danger btn-auto" type="submit">Delete</button>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  {% else %}
+    <div class="empty">No materials here yet.{{ ' Use the form above to add the first one.' if is_staff else '' }}</div>
+  {% endif %}
+</div>
+
+{% endblock %}

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ faculty['name'] }}{% endblock %}
+{% block heading %}{{ faculty['name'] }}{% endblock %}
+{% block topmeta %}Choose a department{% endblock %}
+{% block content %}
+
+<p style="font-size:12.5px;color:var(--ink-faint);margin:-8px 0 18px;">
+  <a href="{{ url_for('materials') }}" style="color:var(--ink-faint);text-decoration:none;">Materials</a>
+  &nbsp;/&nbsp; {{ faculty['name'] }}
+</p>
+
+<div class="card">
+  {% for d in faculty['departments'] %}
+    <a class="item-row" style="display:block;text-decoration:none;color:inherit;" href="{{ url_for('materials_department', faculty_slug=faculty['slug'], department_slug=d['slug']) }}">
+      <div class="item-top">
+        <p class="item-title" style="margin:0;">{{ d['name'] }}</p>
+        <span class="badge badge-sky">Open →</span>
+      </div>
+    </a>
+  {% endfor %}
+</div>
+
+{% endblock %}

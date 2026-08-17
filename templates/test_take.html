@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{{ test['title'] }}{% endblock %}
+{% block heading %}{{ test['title'] }}{% endblock %}
+{% block topmeta %}{{ test['course_tag'] }}{% endblock %}
+{% block content %}
+
+<div class="card" style="max-width:640px;margin:0 auto;">
+  <form method="POST" action="{{ url_for('submit_test', test_id=test['id']) }}">
+    {% for q in questions %}
+      <div class="qcard">
+        <p style="margin:0 0 8px;font-weight:600;font-size:13.5px;">{{ loop.index }}. {{ q['text'] }}</p>
+        {% set options = [q['option_a'], q['option_b'], q['option_c'], q['option_d']] %}
+        {% for opt in options %}
+          {% if opt %}
+            <div class="opt-row">
+              <label>
+                <input type="radio" name="q_{{ q['id'] }}" value="{{ loop.index0 }}" required>
+                {{ opt }}
+              </label>
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+    {% endfor %}
+    <div style="display:flex;gap:10px;margin-top:10px;">
+      <button class="btn btn-primary btn-auto" type="submit">Submit answers</button>
+      <a class="btn btn-ghost btn-auto" href="{{ url_for('tests') }}">Cancel</a>
+    </div>
+  </form>
+</div>
+
+{% endblock %}
