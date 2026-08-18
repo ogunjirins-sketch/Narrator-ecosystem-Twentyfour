@@ -1,7 +1,7 @@
 """
 database.py
 Handles SQLite connection, schema creation, and demo data seeding
-for the Registry student portal.
+for the Narratorcosystem student portal.
 
 All content here is placeholder/demo data invented for this build —
 none of it is copied from any real roster or source.

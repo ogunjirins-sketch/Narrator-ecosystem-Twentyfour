@@ -4,6 +4,35 @@
 {% block topmeta %}{{ students | length }} account{{ '' if students|length == 1 else 's' }}{% endblock %}
 {% block content %}
 
+<div class="card" style="margin-bottom:20px;">
+  <h3 style="margin-top:0;font-size:15px;">Administrators</h3>
+  {% if admins %}
+    {% for a in admins %}
+      <div class="item-row">
+        <div class="item-top">
+          <div>
+            <p class="item-title">
+              {{ a['name'] }}{{ ' (you)' if a['id'] == user['id'] }}
+              <span class="badge mono badge-violet">{{ a['reg_code'] }}</span>
+            </p>
+            <div class="item-tags">
+              <span class="badge badge-sky mono">{{ a['phone'] }}</span>
+            </div>
+          </div>
+          {% if a['id'] != user['id'] and admins|length > 1 %}
+            <form method="POST" action="{{ url_for('admin_demote_admin', admin_id=a['id']) }}"
+                  onsubmit="return confirm('Revert {{ a['name'] }} to Moderator?');">
+              <button class="btn btn-ghost btn-auto" type="submit" style="padding:8px 14px;font-size:12.5px;">Revert to Moderator</button>
+            </form>
+          {% endif %}
+        </div>
+      </div>
+    {% endfor %}
+  {% else %}
+    <div class="empty">No admins found — that shouldn't happen.</div>
+  {% endif %}
+</div>
+
 <div class="card">
   {% if students %}
     {% for s in students %}
@@ -19,11 +48,17 @@
               <span class="badge badge-sky mono">{{ s['phone'] }}</span>
             </div>
           </div>
-          <form method="POST" action="{{ url_for('admin_toggle_moderator', student_id=s['id']) }}">
-            <button class="btn btn-ghost btn-auto" type="submit" style="padding:8px 14px;font-size:12.5px;">
-              {{ 'Revert to Student' if s['role'] == 'moderator' else 'Make Moderator' }}
-            </button>
-          </form>
+          <div style="flex-shrink:0;display:flex;gap:8px;">
+            <form method="POST" action="{{ url_for('admin_toggle_moderator', student_id=s['id']) }}">
+              <button class="btn btn-ghost btn-auto" type="submit" style="padding:8px 14px;font-size:12.5px;">
+                {{ 'Revert to Student' if s['role'] == 'moderator' else 'Make Moderator' }}
+              </button>
+            </form>
+            <form method="POST" action="{{ url_for('admin_make_admin', student_id=s['id']) }}"
+                  onsubmit="return confirm('Make {{ s['name'] }} an Admin? They\'ll get full access to everything, including Manage Students.');">
+              <button class="btn btn-ghost btn-auto" type="submit" style="padding:8px 14px;font-size:12.5px;">Make Admin</button>
+            </form>
+          </div>
         </div>
 
         <div class="item-sub" style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-end;">

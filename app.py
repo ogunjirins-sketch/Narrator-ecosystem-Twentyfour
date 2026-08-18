@@ -1095,7 +1095,10 @@ def admin_students():
     students = g.db.execute(
         "SELECT * FROM users WHERE role IN ('student', 'moderator') ORDER BY id ASC"
     ).fetchall()
-    return render_template("admin_students.html", students=students)
+    admins = g.db.execute(
+        "SELECT * FROM users WHERE role = 'admin' ORDER BY id ASC"
+    ).fetchall()
+    return render_template("admin_students.html", students=students, admins=admins)
 
 
 @app.route("/admin/students/<int:student_id>/toggle-moderator", methods=["POST"])
@@ -1113,6 +1116,54 @@ def admin_toggle_moderator(student_id):
     g.db.commit()
     verb = "made a Moderator" if new_role == "moderator" else "reverted to Student"
     flash(f"{target['name']} {verb}.", "ok")
+    return redirect(url_for("admin_students"))
+
+
+@app.route("/admin/students/<int:student_id>/make-admin", methods=["POST"])
+@admin_required
+def admin_make_admin(student_id):
+    """Promotes an existing student or moderator to full Admin. Admin is
+    the highest permission level, so this only ever moves someone up to
+    it — stepping an admin back down happens through the separate
+    'Demote' action below, which has its own safety checks."""
+    target = g.db.execute(
+        "SELECT * FROM users WHERE id = ? AND role IN ('student', 'moderator')", (student_id,)
+    ).fetchone()
+    if not target:
+        flash("Account not found.", "error")
+        return redirect(url_for("admin_students"))
+
+    g.db.execute("UPDATE users SET role = 'admin' WHERE id = ?", (student_id,))
+    g.db.commit()
+    flash(f"{target['name']} made an Admin.", "ok")
+    return redirect(url_for("admin_students"))
+
+
+@app.route("/admin/admins/<int:admin_id>/demote", methods=["POST"])
+@admin_required
+def admin_demote_admin(admin_id):
+    """Steps an admin back down to Moderator. Blocked for two safety
+    reasons: an admin can't demote themselves out of a session they're
+    currently using, and the portal always needs at least one admin
+    left standing so nobody gets permanently locked out of admin tools."""
+    current = current_user()
+    if admin_id == current["id"]:
+        flash("You can't demote your own account. Ask another admin to do this.", "error")
+        return redirect(url_for("admin_students"))
+
+    admin_count = g.db.execute("SELECT COUNT(*) c FROM users WHERE role = 'admin'").fetchone()["c"]
+    if admin_count <= 1:
+        flash("Can't remove the last remaining admin.", "error")
+        return redirect(url_for("admin_students"))
+
+    target = g.db.execute("SELECT * FROM users WHERE id = ? AND role = 'admin'", (admin_id,)).fetchone()
+    if not target:
+        flash("Account not found.", "error")
+        return redirect(url_for("admin_students"))
+
+    g.db.execute("UPDATE users SET role = 'moderator' WHERE id = ?", (admin_id,))
+    g.db.commit()
+    flash(f"{target['name']} reverted to Moderator.", "ok")
     return redirect(url_for("admin_students"))
 
 
@@ -1162,10 +1213,19 @@ def admin_delete_student(student_id):
 
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Called at import time (not just under __main__) so the database is
+# always initialized — this matters once Gunicorn imports this module
+# directly instead of running it as a script.
+# ---------------------------------------------------------------------------
+init_db()
+
 if __name__ == "__main__":
-    init_db()
     # 0.0.0.0 + the PORT env var are required for Render (or any host) to
     # reach this app — 127.0.0.1 only accepts connections from the same
     # machine. Locally, PORT is unset, so this still defaults to 5000.
+    # This block only runs when developing locally with `python app.py` —
+    # in production, Gunicorn starts the app instead (see Procfile /
+    # Render's Start Command), and it never hits this block at all.
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port, debug=True)

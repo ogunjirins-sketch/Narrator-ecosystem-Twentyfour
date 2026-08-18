@@ -1,4 +1,4 @@
-# The Registry — Student Portal (Flask)
+# Narratorcosystem — Student Portal (Flask)
 
 A small Python web app for a class/school portal: assignments, tests,
 downloadable materials (organised by Faculty > Department > Level),
@@ -90,6 +90,13 @@ Render's free web services have an ephemeral filesystem — the local
 SQLite file gets wiped every time the service redeploys, restarts, or
 spins down from inactivity. There are two ways to fix this; the first
 is completely free.
+
+**Start Command:** use `gunicorn --workers 2 --threads 2 --bind 0.0.0.0:$PORT app:app`,
+not `python app.py`. Flask's own dev server (which `python app.py` runs)
+isn't built to handle multiple students hitting the site at once —
+Gunicorn runs several worker processes side by side instead, at no
+extra cost, and stays comfortable within the free tier's 512 MB RAM.
+`python app.py` is still the right command for running it locally.
 
 ### Option A — Turso (free, stay on Render's free tier)
 [Turso](https://turso.tech) is a free, hosted, SQLite-compatible
