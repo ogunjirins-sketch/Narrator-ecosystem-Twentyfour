@@ -60,33 +60,19 @@
         {% endfor %}
       </div>
 
-      {% set comments = comments_by_post.get(p['id'], []) %}
+      {% set thread = threads.get(p['id'], {'comments': [], 'total_count': 0}) %}
       <button type="button" class="comment-toggle" onclick="toggleComments('post-comments-{{ p['id'] }}', this)">
-        <span>💬 {{ comments|length }} comment{{ 's' if comments|length != 1 else '' }}</span>
+        <span>💬 {{ thread.total_count }} comment{{ 's' if thread.total_count != 1 else '' }}</span>
         <span class="chev">▾</span>
       </button>
       <div class="item-sub" id="post-comments-{{ p['id'] }}" style="display:none;">
-        {% if comments %}
-          {% for c in comments %}
-            <div class="comment-row">
-              <div>
-                <span class="name">{{ c['name'] }}{{ ' (mod)' if c['role']=='moderator' }}{{ ' (admin)' if c['role']=='admin' }}</span>
-                <span class="ts"> · {{ c['ts'] | ts }}</span>
-                <p class="item-desc" style="margin:2px 0 0;">{{ c['text'] }}</p>
-              </div>
-              {% if c['user_id'] == user['id'] or is_staff %}
-                <form method="POST" action="{{ url_for('delete_post_comment', post_id=p['id'], comment_id=c['id']) }}"
-                      onsubmit="return confirm('Remove this comment?');">
-                  <button class="btn btn-ghost btn-auto" type="submit" style="padding:3px 9px;font-size:11px;">Remove</button>
-                </form>
-              {% endif %}
-            </div>
-          {% endfor %}
-        {% else %}
-          <div class="empty" style="padding:6px 0;">No comments yet.</div>
-        {% endif %}
+        {% with comments=thread.comments, reaction_counts=thread.reaction_counts, my_reaction=thread.my_reaction, total_count=thread.total_count, kind='post', parent_id=p['id'] %}
+          {% include "_comment_thread.html" %}
+        {% endwith %}
 
-        <form method="POST" action="{{ url_for('create_post_comment', post_id=p['id']) }}" style="margin-top:10px;display:flex;gap:8px;">
+        <form class="comment-form" data-kind="post" data-parent-id="{{ p['id'] }}"
+              action="{{ url_for('comment_create', kind='post', parent_id=p['id']) }}" method="POST"
+              style="margin-top:10px;display:flex;gap:8px;">
           <input class="input" name="text" placeholder="Write a comment…" required style="flex:1;">
           <button class="btn btn-primary btn-auto" type="submit" style="padding:8px 16px;font-size:12.5px;">Send</button>
         </form>

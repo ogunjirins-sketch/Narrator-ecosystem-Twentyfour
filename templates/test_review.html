@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Review — {{ test['title'] }}{% endblock %}
+{% block heading %}{{ test['title'] }}{% endblock %}
+{% block topmeta %}Review · {{ test['course_tag'] }}{% endblock %}
+{% block content %}
+
+<div class="card" style="max-width:640px;margin:0 auto;">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+    <div>
+      <p class="item-title" style="margin:0;">Your score</p>
+      <p class="item-desc" style="margin:2px 0 0;">{{ correct_count }} of {{ review_items|length }} correct</p>
+    </div>
+    <span class="badge {{ 'badge-ok' if attempt['score'] >= 0.5 else 'badge-warn' }}" style="font-size:16px;padding:8px 16px;">
+      {{ (attempt['score'] * 100) | round | int }}%
+    </span>
+  </div>
+
+  {% for item in review_items %}
+    {% set q = item.question %}
+    <div class="qcard" style="border-color:{{ 'var(--ok)' if item.is_correct else 'var(--danger)' }};">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px;">
+        <p style="margin:0;font-weight:600;font-size:13.5px;">{{ loop.index }}. {{ q['text'] }}</p>
+        <span class="badge {{ 'badge-ok' if item.is_correct else 'badge-danger' }}" style="flex-shrink:0;">
+          {{ 'Correct' if item.is_correct else 'Missed' }}
+        </span>
+      </div>
+
+      {% for opt in item.options %}
+        {% set idx = loop.index0 %}
+        {% set is_selected = item.selected == idx %}
+        {% set is_correct_answer = q['correct_index'] == idx %}
+        <div class="opt-row"
+             style="{% if is_correct_answer %}background:var(--ok-tint);{% elif is_selected and not item.is_correct %}background:var(--danger-tint);{% endif %}">
+          <span style="width:100%;display:flex;justify-content:space-between;align-items:center;">
+            <span>{{ opt }}</span>
+            {% if is_correct_answer %}
+              <span class="badge badge-ok" style="font-size:10.5px;">Correct answer</span>
+            {% elif is_selected %}
+              <span class="badge badge-danger" style="font-size:10.5px;">Your answer</span>
+            {% endif %}
+          </span>
+        </div>
+      {% endfor %}
+
+      {% if item.selected is none %}
+        <p class="item-desc" style="margin:8px 0 0;color:var(--danger);">You left this one blank.</p>
+      {% endif %}
+    </div>
+  {% endfor %}
+
+  <a class="btn btn-ghost btn-auto" href="{{ url_for('tests') }}">Back to Tests</a>
+</div>
+
+{% endblock %}

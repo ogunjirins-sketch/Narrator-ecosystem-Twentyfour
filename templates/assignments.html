@@ -48,6 +48,12 @@
               <span class="badge badge-muted">by {{ a['created_by'] }}</span>
             </div>
           </div>
+          {% if user['role'] == 'admin' %}
+            <form method="POST" action="{{ url_for('delete_assignment', assignment_id=a['id']) }}"
+                  onsubmit="return confirm('Remove this assignment? This also deletes all student submissions for it.');">
+              <button class="btn btn-danger btn-auto" type="submit" style="padding:6px 12px;font-size:12px;">Delete</button>
+            </form>
+          {% endif %}
         </div>
 
         {% if is_staff %}

@@ -62,6 +62,12 @@
               <span class="badge badge-muted">due {{ t['due_date'] | dt }}</span>
             </div>
           </div>
+          {% if user['role'] == 'admin' %}
+            <form method="POST" action="{{ url_for('delete_test', test_id=t['id']) }}"
+                  onsubmit="return confirm('Remove this test? This also deletes its questions and all student attempts.');">
+              <button class="btn btn-danger btn-auto" type="submit" style="padding:6px 12px;font-size:12px;">Delete</button>
+            </form>
+          {% endif %}
         </div>
 
         {% if user['role'] == 'admin' %}
@@ -72,6 +78,7 @@
         {% elif item.mine %}
           <div class="item-sub">
             <span class="badge badge-ok">Completed — scored {{ (item.mine['score'] * 100) | round | int }}%</span>
+            <a class="btn btn-ghost btn-auto" style="margin-left:8px;" href="{{ url_for('review_test', test_id=t['id']) }}">Review answers</a>
           </div>
         {% else %}
           <div class="item-sub">

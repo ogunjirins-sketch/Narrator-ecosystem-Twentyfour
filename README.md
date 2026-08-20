@@ -1,4 +1,4 @@
-# Narratorcosystem — Student Portal (Flask)
+# Narrecosystem — Student Portal (Flask)
 
 A small Python web app for a class/school portal: assignments, tests,
 downloadable materials (organised by Faculty > Department > Level),

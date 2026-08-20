@@ -1,0 +1,64 @@
+{% macro reaction_bar(comment_id) %}
+  <div class="comment-reactions">
+    {% set counts = reaction_counts.get(comment_id, {}) %}
+    {% set mine = my_reaction.get(comment_id) %}
+    {% for key, emoji in reactions.items() %}
+      {% set n = counts.get(key, 0) %}
+      <button type="button" class="comment-reaction-btn {{ 'active' if mine == key else '' }}"
+              data-kind="{{ kind }}" data-comment-id="{{ comment_id }}" data-reaction="{{ key }}">
+        <span>{{ emoji }}</span>{% if n > 0 %}<span class="count">{{ n }}</span>{% endif %}
+      </button>
+    {% endfor %}
+  </div>
+{% endmacro %}
+
+<div class="comments-list" id="comments-list-{{ kind }}-{{ parent_id }}" data-count="{{ total_count }}">
+  {% if comments %}
+    {% for c in comments %}
+      <div class="comment-row" data-comment-id="{{ c['id'] }}">
+        <div style="flex:1;">
+          <span class="name">{{ c['name'] }}{{ ' (mod)' if c['role']=='moderator' }}{{ ' (admin)' if c['role']=='admin' }}</span>
+          <span class="ts"> · {{ c['ts'] | ts }}</span>
+          <p class="item-desc" style="margin:2px 0 0;">{{ c['text'] }}</p>
+          {{ reaction_bar(c['id']) }}
+          <button type="button" class="reply-toggle-btn" data-target="reply-box-{{ kind }}-{{ c['id'] }}">Reply</button>
+
+          {% if c['replies'] %}
+            <div class="replies-list">
+              {% for r in c['replies'] %}
+                <div class="comment-row reply-row" data-comment-id="{{ r['id'] }}">
+                  <div style="flex:1;">
+                    <span class="name">{{ r['name'] }}{{ ' (mod)' if r['role']=='moderator' }}{{ ' (admin)' if r['role']=='admin' }}</span>
+                    <span class="ts"> · {{ r['ts'] | ts }}</span>
+                    <p class="item-desc" style="margin:2px 0 0;">{{ r['text'] }}</p>
+                    {{ reaction_bar(r['id']) }}
+                    <button type="button" class="reply-toggle-btn" data-target="reply-box-{{ kind }}-{{ c['id'] }}">Reply</button>
+                  </div>
+                  {% if r['user_id'] == user['id'] or is_staff %}
+                    <button type="button" class="btn btn-ghost btn-auto comment-delete-btn" style="padding:3px 9px;font-size:11px;"
+                            data-kind="{{ kind }}" data-comment-id="{{ r['id'] }}">Remove</button>
+                  {% endif %}
+                </div>
+              {% endfor %}
+            </div>
+          {% endif %}
+
+          <div class="reply-box" id="reply-box-{{ kind }}-{{ c['id'] }}" style="display:none;">
+            <form class="comment-form reply-form" data-kind="{{ kind }}" data-parent-id="{{ parent_id }}"
+                  action="{{ url_for('comment_create', kind=kind, parent_id=parent_id) }}" method="POST">
+              <input type="hidden" name="parent_comment_id" value="{{ c['id'] }}">
+              <input class="input" name="text" placeholder="Write a reply…" required style="flex:1;">
+              <button class="btn btn-primary btn-auto" type="submit" style="padding:6px 14px;font-size:12px;">Reply</button>
+            </form>
+          </div>
+        </div>
+        {% if c['user_id'] == user['id'] or is_staff %}
+          <button type="button" class="btn btn-ghost btn-auto comment-delete-btn" style="padding:3px 9px;font-size:11px;"
+                  data-kind="{{ kind }}" data-comment-id="{{ c['id'] }}">Remove</button>
+        {% endif %}
+      </div>
+    {% endfor %}
+  {% else %}
+    <div class="empty" style="padding:6px 0;">No comments yet.</div>
+  {% endif %}
+</div>

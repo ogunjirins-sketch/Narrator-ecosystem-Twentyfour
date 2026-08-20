@@ -1,7 +1,7 @@
 """
 database.py
 Handles SQLite connection, schema creation, and demo data seeding
-for the Narratorcosystem student portal.
+for the Narrecosystem student portal.
 
 All content here is placeholder/demo data invented for this build —
 none of it is copied from any real roster or source.
@@ -94,6 +94,13 @@ CREATE TABLE IF NOT EXISTS attempts (
     submitted_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS attempt_answers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    attempt_id INTEGER NOT NULL REFERENCES attempts(id),
+    question_id INTEGER NOT NULL REFERENCES questions(id),
+    selected_index INTEGER
+);
+
 -- Faculty/Department/Level are hardcoded in faculties_data.py, not
 -- stored here. Materials reference them by slug (e.g. "arts",
 -- "department-of-english") so admin manages materials within that
@@ -129,7 +136,17 @@ CREATE TABLE IF NOT EXISTS announcement_comments (
     name TEXT NOT NULL,
     role TEXT NOT NULL,
     text TEXT NOT NULL,
-    ts INTEGER NOT NULL
+    ts INTEGER NOT NULL,
+    parent_id INTEGER REFERENCES announcement_comments(id)
+);
+
+CREATE TABLE IF NOT EXISTS announcement_comment_reactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    comment_id INTEGER NOT NULL REFERENCES announcement_comments(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    reaction TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    UNIQUE(comment_id, user_id)
 );
 
 -- Socials: personal write-ups any logged-in user can post, with
@@ -152,7 +169,17 @@ CREATE TABLE IF NOT EXISTS post_comments (
     name TEXT NOT NULL,
     role TEXT NOT NULL,
     text TEXT NOT NULL,
-    ts INTEGER NOT NULL
+    ts INTEGER NOT NULL,
+    parent_id INTEGER REFERENCES post_comments(id)
+);
+
+CREATE TABLE IF NOT EXISTS post_comment_reactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    comment_id INTEGER NOT NULL REFERENCES post_comments(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    reaction TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    UNIQUE(comment_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS post_reactions (
@@ -313,11 +340,18 @@ def init_db():
 
 def _migrate(conn):
     """Lightweight migration for databases created before the
-    posted_by_role column / comments / removed chat table existed.
-    Safe to run every startup — each step is guarded."""
+    posted_by_role column / comments / removed chat table / comment
+    replies & reactions existed. Safe to run every startup — each step
+    is guarded."""
     cols = [row["name"] for row in conn.execute("PRAGMA table_info(announcements)").fetchall()]
     if "posted_by_role" not in cols:
         conn.execute("ALTER TABLE announcements ADD COLUMN posted_by_role TEXT NOT NULL DEFAULT 'admin'")
+
+    for table in ("announcement_comments", "post_comments"):
+        cols = [row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+        if cols and "parent_id" not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN parent_id INTEGER")
+
     # Drop the old class-chat table if it exists from a previous version.
     conn.execute("DROP TABLE IF EXISTS messages")
     conn.commit()

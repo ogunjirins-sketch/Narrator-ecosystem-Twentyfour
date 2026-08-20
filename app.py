@@ -15,10 +15,11 @@ import random
 import time
 from datetime import datetime
 from functools import wraps
+from zoneinfo import ZoneInfo
 
 from flask import (
     Flask, render_template, request, redirect, url_for,
-    session, flash, g, jsonify
+    session, flash, g, jsonify, abort
 )
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -30,6 +31,21 @@ app = Flask(__name__)
 # random string — this signs session cookies, so it must stay private.
 # Locally, it falls back to a fixed dev value so nothing extra is needed.
 app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-key-change-me")
+
+# All timestamps in the portal are shown in Nigeria time (WAT, UTC+1), no
+# matter what timezone the actual server is running in — Render's servers
+# run in UTC, which would otherwise show every time 1 hour behind.
+NIGERIA_TZ = ZoneInfo("Africa/Lagos")
+
+
+def parse_date_nigeria(date_str):
+    """Parses a 'YYYY-MM-DD' string (e.g. a due date typed into a form) as
+    midnight in Nigeria time, returning a Unix timestamp. Using time.mktime
+    here instead would anchor it to the server's own timezone (UTC on
+    Render), silently shifting due dates by an hour from what whoever
+    typed the date actually meant."""
+    naive = datetime.strptime(date_str, "%Y-%m-%d")
+    return int(naive.replace(tzinfo=NIGERIA_TZ).timestamp())
 
 
 # ---------------------------------------------------------------------------
@@ -151,6 +167,223 @@ REACTIONS = {
     "sad": "😢",
 }
 
+# ---------------------------------------------------------------------------
+# Shared comment system — used by both Announcements and Socials, so they
+# get replies, reactions, and no-reload updates without duplicating the
+# same logic twice. "kind" selects which set of tables to hit.
+# ---------------------------------------------------------------------------
+
+COMMENT_KINDS = {
+    "announcement": {
+        "parent_table": "announcements",
+        "comments_table": "announcement_comments",
+        "reactions_table": "announcement_comment_reactions",
+        "fk": "announcement_id",
+        "view_endpoint": "announcements",
+    },
+    "post": {
+        "parent_table": "posts",
+        "comments_table": "post_comments",
+        "reactions_table": "post_comment_reactions",
+        "fk": "post_id",
+        "view_endpoint": "socials",
+    },
+}
+
+
+def _comment_cfg(kind):
+    cfg = COMMENT_KINDS.get(kind)
+    if not cfg:
+        abort(404)
+    return cfg
+
+
+def build_comment_thread(kind, parent_id):
+    """Returns (top_level_comments, reaction_counts_by_comment,
+    my_reaction_by_comment) for one announcement/post. Each top-level
+    comment gets a 'replies' list attached (one level of nesting —
+    replies-to-replies just attach to the same top-level thread, same
+    as most social apps)."""
+    cfg = _comment_cfg(kind)
+    user = current_user()
+
+    all_comments = g.db.execute(
+        f"SELECT * FROM {cfg['comments_table']} WHERE {cfg['fk']} = ? ORDER BY ts ASC",
+        (parent_id,),
+    ).fetchall()
+
+    reaction_counts = {}
+    my_reaction = {}
+    if all_comments:
+        ids = [c["id"] for c in all_comments]
+        placeholders = ",".join("?" for _ in ids)
+        for r in g.db.execute(
+            f"SELECT comment_id, reaction, COUNT(*) AS n FROM {cfg['reactions_table']} "
+            f"WHERE comment_id IN ({placeholders}) GROUP BY comment_id, reaction", ids
+        ).fetchall():
+            reaction_counts.setdefault(r["comment_id"], {})[r["reaction"]] = r["n"]
+
+        if user:
+            for r in g.db.execute(
+                f"SELECT comment_id, reaction FROM {cfg['reactions_table']} "
+                f"WHERE comment_id IN ({placeholders}) AND user_id = ?", ids + [user["id"]]
+            ).fetchall():
+                my_reaction[r["comment_id"]] = r["reaction"]
+
+    top_level = [dict(c) | {"replies": []} for c in all_comments if not c["parent_id"]]
+    by_id = {c["id"]: c for c in top_level}
+    for c in all_comments:
+        if c["parent_id"] and c["parent_id"] in by_id:
+            by_id[c["parent_id"]]["replies"].append(dict(c))
+
+    total_count = len(all_comments)
+    return top_level, reaction_counts, my_reaction, total_count
+
+
+def wants_fragment():
+    """True when our own JS made this request (fetch, not a plain form
+    submit) — used to decide whether to return a swappable HTML fragment
+    or fall back to the classic flash+redirect for non-JS clients."""
+    return request.headers.get("X-Requested-With") == "fetch"
+
+
+def render_comment_thread(kind, parent_id):
+    cfg = _comment_cfg(kind)
+    comments, reaction_counts, my_reaction, total_count = build_comment_thread(kind, parent_id)
+    return render_template(
+        "_comment_thread.html",
+        kind=kind,
+        parent_id=parent_id,
+        comments=comments,
+        reaction_counts=reaction_counts,
+        my_reaction=my_reaction,
+        total_count=total_count,
+        reactions=REACTIONS,
+    )
+
+
+@app.route("/comments/<kind>/<int:parent_id>/partial")
+@login_required
+def comments_partial(kind, parent_id):
+    """Returns just the comment thread HTML for one announcement/post —
+    used both right after posting/reacting/deleting (so the section never
+    has to reload or collapse) and by periodic polling, so new comments
+    from other people show up without the person refreshing."""
+    return render_comment_thread(kind, parent_id)
+
+
+@app.route("/comments/<kind>/<int:parent_id>/create", methods=["POST"])
+@login_required
+def comment_create(kind, parent_id):
+    cfg = _comment_cfg(kind)
+    user = current_user()
+    text = request.form.get("text", "").strip()
+    raw_parent_comment_id = request.form.get("parent_comment_id", "").strip()
+    parent_comment_id = int(raw_parent_comment_id) if raw_parent_comment_id.isdigit() else None
+
+    parent = g.db.execute(f"SELECT id FROM {cfg['parent_table']} WHERE id = ?", (parent_id,)).fetchone()
+    if not parent:
+        if wants_fragment():
+            return "Not found.", 404
+        flash("Not found.", "error")
+        return redirect(url_for(cfg["view_endpoint"]))
+
+    if not text:
+        if wants_fragment():
+            return render_comment_thread(kind, parent_id)
+        flash("Comment can't be empty.", "error")
+        return redirect(url_for(cfg["view_endpoint"]) + f"#{kind[0]}-{parent_id}")
+
+    g.db.execute(
+        f"INSERT INTO {cfg['comments_table']} ({cfg['fk']}, user_id, name, role, text, ts, parent_id) "
+        f"VALUES (?,?,?,?,?,?,?)",
+        (parent_id, user["id"], user["name"], user["role"], text, int(time.time()), parent_comment_id),
+    )
+    g.db.commit()
+
+    if wants_fragment():
+        return render_comment_thread(kind, parent_id)
+    return redirect(url_for(cfg["view_endpoint"]) + f"#{kind[0]}-{parent_id}")
+
+
+@app.route("/comments/<kind>/<int:comment_id>/delete", methods=["POST"])
+@login_required
+def comment_delete(kind, comment_id):
+    cfg = _comment_cfg(kind)
+    user = current_user()
+
+    c = g.db.execute(f"SELECT * FROM {cfg['comments_table']} WHERE id = ?", (comment_id,)).fetchone()
+    if not c:
+        if wants_fragment():
+            return "Not found.", 404
+        flash("Comment not found.", "error")
+        return redirect(url_for(cfg["view_endpoint"]))
+
+    if c["user_id"] != user["id"] and not is_staff(user):
+        if wants_fragment():
+            return "Not allowed.", 403
+        flash("You can only remove your own comments.", "error")
+        return redirect(url_for(cfg["view_endpoint"]))
+
+    parent_id = c[cfg["fk"]]
+    # Replies attached to this comment go too — otherwise they'd be
+    # orphaned with a parent_id pointing at nothing.
+    g.db.execute(f"DELETE FROM {cfg['comments_table']} WHERE parent_id = ?", (comment_id,))
+    g.db.execute(f"DELETE FROM {cfg['reactions_table']} WHERE comment_id = ?", (comment_id,))
+    g.db.execute(f"DELETE FROM {cfg['comments_table']} WHERE id = ?", (comment_id,))
+    g.db.commit()
+
+    if wants_fragment():
+        return render_comment_thread(kind, parent_id)
+    return redirect(url_for(cfg["view_endpoint"]) + f"#{kind[0]}-{parent_id}")
+
+
+@app.route("/comments/<kind>/<int:comment_id>/react", methods=["POST"])
+@login_required
+def comment_react(kind, comment_id):
+    """Same one-reaction-per-person toggle behaviour as post-level
+    reactions: click again to remove, click a different one to swap."""
+    cfg = _comment_cfg(kind)
+    user = current_user()
+    reaction = request.form.get("reaction", "")
+
+    c = g.db.execute(f"SELECT * FROM {cfg['comments_table']} WHERE id = ?", (comment_id,)).fetchone()
+    if not c:
+        if wants_fragment():
+            return "Not found.", 404
+        flash("Comment not found.", "error")
+        return redirect(url_for(cfg["view_endpoint"]))
+
+    if reaction not in REACTIONS:
+        if wants_fragment():
+            return "Unknown reaction.", 400
+        flash("Unknown reaction.", "error")
+        return redirect(url_for(cfg["view_endpoint"]))
+
+    existing = g.db.execute(
+        f"SELECT * FROM {cfg['reactions_table']} WHERE comment_id = ? AND user_id = ?",
+        (comment_id, user["id"]),
+    ).fetchone()
+
+    if existing and existing["reaction"] == reaction:
+        g.db.execute(f"DELETE FROM {cfg['reactions_table']} WHERE id = ?", (existing["id"],))
+    elif existing:
+        g.db.execute(
+            f"UPDATE {cfg['reactions_table']} SET reaction = ?, ts = ? WHERE id = ?",
+            (reaction, int(time.time()), existing["id"]),
+        )
+    else:
+        g.db.execute(
+            f"INSERT INTO {cfg['reactions_table']} (comment_id, user_id, reaction, ts) VALUES (?,?,?,?)",
+            (comment_id, user["id"], reaction, int(time.time())),
+        )
+    g.db.commit()
+
+    parent_id = c[cfg["fk"]]
+    if wants_fragment():
+        return render_comment_thread(kind, parent_id)
+    return redirect(url_for(cfg["view_endpoint"]) + f"#{kind[0]}-{parent_id}")
+
 
 @app.context_processor
 def inject_globals():
@@ -160,20 +393,20 @@ def inject_globals():
         "is_staff": is_staff(user),
         "now": int(time.time()),
         "active": NAV_ACTIVE_MAP.get(request.endpoint),
-        "current_year": datetime.now().year,
+        "current_year": datetime.now(NIGERIA_TZ).year,
     }
 
 
 @app.template_filter("ts")
 def format_timestamp(value):
-    """Format a unix timestamp as e.g. 'Aug 11 · 14:03'."""
-    return datetime.fromtimestamp(value).strftime("%b %d · %H:%M")
+    """Format a unix timestamp as e.g. 'Aug 11 · 14:03', always in Nigeria time."""
+    return datetime.fromtimestamp(value, tz=NIGERIA_TZ).strftime("%b %d · %H:%M")
 
 
 @app.template_filter("dt")
 def format_date(value):
-    """Format a unix timestamp as e.g. 'Aug 11, 2026'."""
-    return datetime.fromtimestamp(value).strftime("%b %d, %Y")
+    """Format a unix timestamp as e.g. 'Aug 11, 2026', always in Nigeria time."""
+    return datetime.fromtimestamp(value, tz=NIGERIA_TZ).strftime("%b %d, %Y")
 
 
 # ---------------------------------------------------------------------------
@@ -381,7 +614,7 @@ def create_assignment():
         return redirect(url_for("assignments"))
 
     if due_date_str:
-        due_ts = int(time.mktime(time.strptime(due_date_str, "%Y-%m-%d")))
+        due_ts = parse_date_nigeria(due_date_str)
     else:
         due_ts = int(time.time()) + 7 * 86400
 
@@ -422,6 +655,20 @@ def submit_assignment(assignment_id):
     )
     g.db.commit()
     flash("Submitted.", "ok")
+    return redirect(url_for("assignments"))
+
+
+@app.route("/assignments/<int:assignment_id>/delete", methods=["POST"])
+@admin_required
+def delete_assignment(assignment_id):
+    a = g.db.execute("SELECT * FROM assignments WHERE id = ?", (assignment_id,)).fetchone()
+    if not a:
+        flash("Assignment not found.", "error")
+    else:
+        g.db.execute("DELETE FROM submissions WHERE assignment_id = ?", (assignment_id,))
+        g.db.execute("DELETE FROM assignments WHERE id = ?", (assignment_id,))
+        g.db.commit()
+        flash(f"Removed {a['title']}.", "ok")
     return redirect(url_for("assignments"))
 
 
@@ -500,7 +747,7 @@ def create_test():
         return redirect(url_for("tests"))
 
     if due_date_str:
-        due_ts = int(time.mktime(time.strptime(due_date_str, "%Y-%m-%d")))
+        due_ts = parse_date_nigeria(due_date_str)
     else:
         due_ts = int(time.time()) + 7 * 86400
 
@@ -560,19 +807,110 @@ def submit_test(test_id):
     ).fetchall()
 
     correct = 0
+    answers = []  # (question_id, selected_index) — selected_index may be None if left blank
     for q in questions:
-        answer = request.form.get(f"q_{q['id']}")
-        if answer is not None and int(answer) == q["correct_index"]:
+        raw = request.form.get(f"q_{q['id']}")
+        selected = int(raw) if raw is not None else None
+        if selected is not None and selected == q["correct_index"]:
             correct += 1
+        answers.append((q["id"], selected))
 
     score = correct / len(questions) if questions else 0
 
-    g.db.execute(
+    cur = g.db.execute(
         "INSERT INTO attempts (test_id, student_id, score, submitted_at) VALUES (?,?,?,?)",
         (test_id, user["id"], score, int(time.time())),
     )
+    attempt_id = cur.lastrowid
+    for question_id, selected in answers:
+        g.db.execute(
+            "INSERT INTO attempt_answers (attempt_id, question_id, selected_index) VALUES (?,?,?)",
+            (attempt_id, question_id, selected),
+        )
     g.db.commit()
     flash(f"Test submitted — you scored {round(score * 100)}%.", "ok")
+    return redirect(url_for("tests"))
+
+
+@app.route("/tests/<int:test_id>/review")
+@login_required
+def review_test(test_id):
+    """Shows a student their own completed attempt: which questions they
+    got right, which they missed, and the correct answer for anything
+    they missed — so they can see their actual strengths/weaknesses,
+    not just a final percentage."""
+    user = current_user()
+    if user["role"] != "student":
+        flash("Test review is for students who've taken the test.", "error")
+        return redirect(url_for("tests"))
+
+    test = g.db.execute("SELECT * FROM tests WHERE id = ?", (test_id,)).fetchone()
+    if not test:
+        flash("That test doesn't exist.", "error")
+        return redirect(url_for("tests"))
+
+    attempt = g.db.execute(
+        "SELECT * FROM attempts WHERE test_id = ? AND student_id = ?", (test_id, user["id"])
+    ).fetchone()
+    if not attempt:
+        flash("You haven't taken this test yet.", "error")
+        return redirect(url_for("tests"))
+
+    questions = g.db.execute(
+        "SELECT * FROM questions WHERE test_id = ? ORDER BY position ASC", (test_id,)
+    ).fetchall()
+    answers_by_question = {
+        row["question_id"]: row["selected_index"]
+        for row in g.db.execute(
+            "SELECT * FROM attempt_answers WHERE attempt_id = ?", (attempt["id"],)
+        ).fetchall()
+    }
+
+    review_items = []
+    for q in questions:
+        options = [q["option_a"], q["option_b"]]
+        if q["option_c"]:
+            options.append(q["option_c"])
+        if q["option_d"]:
+            options.append(q["option_d"])
+        selected = answers_by_question.get(q["id"])
+        review_items.append({
+            "question": q,
+            "options": options,
+            "selected": selected,
+            "is_correct": selected is not None and selected == q["correct_index"],
+        })
+
+    correct_count = sum(1 for item in review_items if item["is_correct"])
+    return render_template(
+        "test_review.html",
+        test=test,
+        attempt=attempt,
+        review_items=review_items,
+        correct_count=correct_count,
+    )
+
+
+@app.route("/tests/<int:test_id>/delete", methods=["POST"])
+@admin_required
+def delete_test(test_id):
+    t = g.db.execute("SELECT * FROM tests WHERE id = ?", (test_id,)).fetchone()
+    if not t:
+        flash("Test not found.", "error")
+    else:
+        attempt_ids = [
+            row["id"] for row in g.db.execute(
+                "SELECT id FROM attempts WHERE test_id = ?", (test_id,)
+            ).fetchall()
+        ]
+        if attempt_ids:
+            placeholders = ",".join("?" for _ in attempt_ids)
+            g.db.execute(f"DELETE FROM attempt_answers WHERE attempt_id IN ({placeholders})", attempt_ids)
+        g.db.execute("DELETE FROM attempts WHERE test_id = ?", (test_id,))
+        g.db.execute("DELETE FROM questions WHERE test_id = ?", (test_id,))
+        g.db.execute("DELETE FROM tests WHERE id = ?", (test_id,))
+        g.db.commit()
+        flash(f"Removed {t['title']}.", "ok")
     return redirect(url_for("tests"))
 
 
@@ -809,18 +1147,18 @@ def announcements():
         "SELECT * FROM announcements ORDER BY pinned DESC, posted_at DESC"
     ).fetchall()
 
-    comments_by_announcement = {}
-    if rows:
-        placeholders = ",".join("?" for _ in rows)
-        comment_rows = g.db.execute(
-            f"SELECT * FROM announcement_comments WHERE announcement_id IN ({placeholders}) ORDER BY ts ASC",
-            [a["id"] for a in rows],
-        ).fetchall()
-        for c in comment_rows:
-            comments_by_announcement.setdefault(c["announcement_id"], []).append(c)
+    threads = {}
+    for a in rows:
+        comments, reaction_counts, my_reaction, total_count = build_comment_thread("announcement", a["id"])
+        threads[a["id"]] = {
+            "comments": comments,
+            "reaction_counts": reaction_counts,
+            "my_reaction": my_reaction,
+            "total_count": total_count,
+        }
 
     return render_template(
-        "announcements.html", announcements=rows, comments_by_announcement=comments_by_announcement
+        "announcements.html", announcements=rows, threads=threads, reactions=REACTIONS
     )
 
 
@@ -849,52 +1187,6 @@ def create_announcement():
     return redirect(url_for("announcements"))
 
 
-@app.route("/announcements/<int:announcement_id>/comment", methods=["POST"])
-@login_required
-def create_announcement_comment(announcement_id):
-    text = request.form.get("text", "").strip()
-    user = current_user()
-
-    a = g.db.execute("SELECT * FROM announcements WHERE id = ?", (announcement_id,)).fetchone()
-    if not a:
-        flash("Announcement not found.", "error")
-        return redirect(url_for("announcements"))
-
-    if not text:
-        flash("Comment can't be empty.", "error")
-        return redirect(url_for("announcements"))
-
-    g.db.execute(
-        "INSERT INTO announcement_comments (announcement_id, user_id, name, role, text, ts) VALUES (?,?,?,?,?,?)",
-        (announcement_id, user["id"], user["name"], user["role"], text, int(time.time())),
-    )
-    g.db.commit()
-    return redirect(url_for("announcements") + f"#a-{announcement_id}")
-
-
-@app.route("/announcements/<int:announcement_id>/comments/<int:comment_id>/delete", methods=["POST"])
-@login_required
-def delete_announcement_comment(announcement_id, comment_id):
-    """A comment can be removed by whoever wrote it, or by any staff member."""
-    user = current_user()
-    c = g.db.execute(
-        "SELECT * FROM announcement_comments WHERE id = ? AND announcement_id = ?",
-        (comment_id, announcement_id),
-    ).fetchone()
-
-    if not c:
-        flash("Comment not found.", "error")
-        return redirect(url_for("announcements"))
-
-    if c["user_id"] != user["id"] and not is_staff(user):
-        flash("You can only remove your own comments.", "error")
-        return redirect(url_for("announcements"))
-
-    g.db.execute("DELETE FROM announcement_comments WHERE id = ?", (comment_id,))
-    g.db.commit()
-    return redirect(url_for("announcements") + f"#a-{announcement_id}")
-
-
 @app.route("/announcements/<int:announcement_id>/delete", methods=["POST"])
 @admin_required
 def delete_announcement(announcement_id):
@@ -902,6 +1194,13 @@ def delete_announcement(announcement_id):
     if not a:
         flash("Announcement not found.", "error")
     else:
+        ids = [c["id"] for c in g.db.execute(
+            "SELECT id FROM announcement_comments WHERE announcement_id = ?", (announcement_id,)
+        ).fetchall()]
+        if ids:
+            placeholders = ",".join("?" for _ in ids)
+            g.db.execute(f"DELETE FROM announcement_comment_reactions WHERE comment_id IN ({placeholders})", ids)
+        g.db.execute("DELETE FROM announcement_comments WHERE announcement_id = ?", (announcement_id,))
         g.db.execute("DELETE FROM announcements WHERE id = ?", (announcement_id,))
         g.db.commit()
         flash("Announcement removed.", "ok")
@@ -932,18 +1231,13 @@ def socials():
     user = current_user()
     posts = g.db.execute("SELECT * FROM posts ORDER BY posted_at DESC").fetchall()
 
-    comments_by_post = {}
     reaction_counts_by_post = {}
     my_reaction_by_post = {}
+    threads = {}
 
     if posts:
         ids = [p["id"] for p in posts]
         placeholders = ",".join("?" for _ in ids)
-
-        for c in g.db.execute(
-            f"SELECT * FROM post_comments WHERE post_id IN ({placeholders}) ORDER BY ts ASC", ids
-        ).fetchall():
-            comments_by_post.setdefault(c["post_id"], []).append(c)
 
         for r in g.db.execute(
             f"SELECT post_id, reaction, COUNT(*) AS n FROM post_reactions "
@@ -957,10 +1251,19 @@ def socials():
         ).fetchall():
             my_reaction_by_post[r["post_id"]] = r["reaction"]
 
+        for p in posts:
+            comments, reaction_counts, my_reaction, total_count = build_comment_thread("post", p["id"])
+            threads[p["id"]] = {
+                "comments": comments,
+                "reaction_counts": reaction_counts,
+                "my_reaction": my_reaction,
+                "total_count": total_count,
+            }
+
     return render_template(
         "socials.html",
         posts=posts,
-        comments_by_post=comments_by_post,
+        threads=threads,
         reaction_counts_by_post=reaction_counts_by_post,
         my_reaction_by_post=my_reaction_by_post,
         reactions=REACTIONS,
@@ -1001,6 +1304,10 @@ def delete_post(post_id):
         flash("You can only remove your own posts.", "error")
         return redirect(url_for("socials"))
 
+    ids = [c["id"] for c in g.db.execute("SELECT id FROM post_comments WHERE post_id = ?", (post_id,)).fetchall()]
+    if ids:
+        placeholders = ",".join("?" for _ in ids)
+        g.db.execute(f"DELETE FROM post_comment_reactions WHERE comment_id IN ({placeholders})", ids)
     g.db.execute("DELETE FROM post_comments WHERE post_id = ?", (post_id,))
     g.db.execute("DELETE FROM post_reactions WHERE post_id = ?", (post_id,))
     g.db.execute("DELETE FROM posts WHERE id = ?", (post_id,))
@@ -1037,50 +1344,6 @@ def react_to_post(post_id):
             "INSERT INTO post_reactions (post_id, user_id, reaction, ts) VALUES (?,?,?,?)",
             (post_id, user["id"], reaction, int(time.time())),
         )
-    g.db.commit()
-    return redirect(url_for("socials") + f"#p-{post_id}")
-
-
-@app.route("/socials/<int:post_id>/comment", methods=["POST"])
-@login_required
-def create_post_comment(post_id):
-    text = request.form.get("text", "").strip()
-    user = current_user()
-
-    p = g.db.execute("SELECT * FROM posts WHERE id = ?", (post_id,)).fetchone()
-    if not p:
-        flash("Post not found.", "error")
-        return redirect(url_for("socials"))
-
-    if not text:
-        flash("Comment can't be empty.", "error")
-        return redirect(url_for("socials"))
-
-    g.db.execute(
-        "INSERT INTO post_comments (post_id, user_id, name, role, text, ts) VALUES (?,?,?,?,?,?)",
-        (post_id, user["id"], user["name"], user["role"], text, int(time.time())),
-    )
-    g.db.commit()
-    return redirect(url_for("socials") + f"#p-{post_id}")
-
-
-@app.route("/socials/<int:post_id>/comments/<int:comment_id>/delete", methods=["POST"])
-@login_required
-def delete_post_comment(post_id, comment_id):
-    user = current_user()
-    c = g.db.execute(
-        "SELECT * FROM post_comments WHERE id = ? AND post_id = ?", (comment_id, post_id)
-    ).fetchone()
-
-    if not c:
-        flash("Comment not found.", "error")
-        return redirect(url_for("socials"))
-
-    if c["user_id"] != user["id"] and not is_staff(user):
-        flash("You can only remove your own comments.", "error")
-        return redirect(url_for("socials"))
-
-    g.db.execute("DELETE FROM post_comments WHERE id = ?", (comment_id,))
     g.db.commit()
     return redirect(url_for("socials") + f"#p-{post_id}")
 
@@ -1203,6 +1466,14 @@ def admin_delete_student(student_id):
 
     # Remove their related records first so we don't leave dangling references.
     g.db.execute("DELETE FROM submissions WHERE student_id = ?", (student_id,))
+    attempt_ids = [
+        row["id"] for row in g.db.execute(
+            "SELECT id FROM attempts WHERE student_id = ?", (student_id,)
+        ).fetchall()
+    ]
+    if attempt_ids:
+        placeholders = ",".join("?" for _ in attempt_ids)
+        g.db.execute(f"DELETE FROM attempt_answers WHERE attempt_id IN ({placeholders})", attempt_ids)
     g.db.execute("DELETE FROM attempts WHERE student_id = ?", (student_id,))
     g.db.execute("DELETE FROM announcement_comments WHERE user_id = ?", (student_id,))
     g.db.execute("DELETE FROM users WHERE id = ?", (student_id,))

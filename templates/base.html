@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{% block title %}Narratorcosystem{% endblock %} · Narratorcosystem</title>
+<title>{% block title %}Narrecosystem{% endblock %} · Narrecosystem</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
@@ -12,10 +12,7 @@
     <div class="side-brand">
       <div class="mark">N</div>
       <div>
-        <div class="name">
-          <span class="name-top">The Narrator</span>
-          <span class="name-bottom">Cosystem</span>
-        </div>
+        <div class="wordmark wordmark-sidebar">Narrecosystem</div>
         <div class="sub">Student Portal</div>
       </div>
     </div>
@@ -60,13 +57,140 @@
   </div>
 </div>
 <script>
+  var commentPollers = {}; // container id -> interval id
+
   function toggleComments(id, btn) {
     var el = document.getElementById(id);
     if (!el) return;
     var open = el.style.display === 'block';
     el.style.display = open ? 'none' : 'block';
     if (btn) btn.classList.toggle('open', !open);
+
+    var list = el.querySelector('.comments-list');
+    if (!list) return;
+
+    if (!open) {
+      // Just opened — refresh immediately, then keep polling while it's open
+      // so new comments from other people show up without a page reload.
+      refreshCommentThread(list);
+      if (!commentPollers[list.id]) {
+        commentPollers[list.id] = setInterval(function () {
+          refreshCommentThread(list);
+        }, 6000);
+      }
+    } else if (commentPollers[list.id]) {
+      clearInterval(commentPollers[list.id]);
+      delete commentPollers[list.id];
+    }
   }
+
+  function parseListId(id) {
+    // ids look like "comments-list-post-14" or "comments-list-announcement-3"
+    var parts = id.split('-');
+    return { kind: parts[2], parentId: parts[3] };
+  }
+
+  function updateToggleCount(list) {
+    var wrapper = list.closest('[id^="post-comments-"], [id^="ann-comments-"]');
+    if (!wrapper) return;
+    var btn = wrapper.previousElementSibling;
+    if (!btn || !btn.classList.contains('comment-toggle')) return;
+    var n = parseInt(list.dataset.count, 10) || 0;
+    btn.querySelector('span').textContent = '💬 ' + n + ' comment' + (n === 1 ? '' : 's');
+  }
+
+  function swapFragment(oldList, html) {
+    var tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    var fresh = tmp.querySelector('.comments-list');
+    if (fresh && oldList) {
+      oldList.replaceWith(fresh);
+      updateToggleCount(fresh);
+    }
+    return fresh;
+  }
+
+  function refreshCommentThread(list) {
+    // Don't swap the list out from under someone mid-reply — if any reply
+    // box in this thread is open, skip this automatic refresh cycle.
+    var replyOpen = Array.prototype.some.call(
+      list.querySelectorAll('.reply-box'),
+      function (box) { return box.style.display === 'block'; }
+    );
+    if (replyOpen) return;
+
+    var info = parseListId(list.id);
+    fetch('/comments/' + info.kind + '/' + info.parentId + '/partial', {
+      headers: { 'X-Requested-With': 'fetch' }
+    })
+      .then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (html) { if (html) swapFragment(list, html); })
+      .catch(function () { /* silent — next poll will retry */ });
+  }
+
+  document.addEventListener('click', function (e) {
+    var replyBtn = e.target.closest('.reply-toggle-btn');
+    if (replyBtn) {
+      var box = document.getElementById(replyBtn.dataset.target);
+      if (box) {
+        var opening = box.style.display !== 'block';
+        box.style.display = opening ? 'block' : 'none';
+        if (opening) {
+          var input = box.querySelector('input[name="text"]');
+          if (input) input.focus();
+        }
+      }
+      return;
+    }
+
+    var reactBtn = e.target.closest('.comment-reaction-btn');
+    if (reactBtn) {
+      var reactList = reactBtn.closest('.comments-list');
+      fetch('/comments/' + reactBtn.dataset.kind + '/' + reactBtn.dataset.commentId + '/react', {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'fetch' },
+        body: new URLSearchParams({ reaction: reactBtn.dataset.reaction }),
+      })
+        .then(function (r) { return r.text(); })
+        .then(function (html) { swapFragment(reactList, html); });
+      return;
+    }
+
+    var delBtn = e.target.closest('.comment-delete-btn');
+    if (delBtn) {
+      if (!confirm('Remove this comment?')) return;
+      var delList = delBtn.closest('.comments-list');
+      fetch('/comments/' + delBtn.dataset.kind + '/' + delBtn.dataset.commentId + '/delete', {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'fetch' },
+      })
+        .then(function (r) { return r.text(); })
+        .then(function (html) { swapFragment(delList, html); });
+      return;
+    }
+  });
+
+  document.addEventListener('submit', function (e) {
+    var form = e.target.closest('.comment-form');
+    if (!form) return;
+    e.preventDefault();
+
+    var input = form.querySelector('input[name="text"]');
+    fetch(form.action, {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'fetch' },
+      body: new FormData(form),
+    })
+      .then(function (r) { return r.text(); })
+      .then(function (html) {
+        var oldList = document.getElementById(
+          'comments-list-' + form.dataset.kind + '-' + form.dataset.parentId
+        );
+        swapFragment(oldList, html);
+        if (input) input.value = '';
+      })
+      .catch(function () { form.submit(); }); // non-JS-style fallback if the request itself fails
+  });
 </script>
 </body>
 </html>
